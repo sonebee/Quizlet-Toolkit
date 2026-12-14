@@ -1,0 +1,15 @@
+{
+ "name": "quizlet-toolkit",
+ "version": "0.4.0",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "build": "node build.js",
+  "test": "npm run build && node --test"
+ },
+ "dependencies": {
+  "esbuild": "0.28.2",
+  "jsdom": "31.3.0",
+  "papaparse": "5.7.1"
+ }
+}

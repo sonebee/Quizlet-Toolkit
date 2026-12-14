@@ -1,0 +1,14 @@
+node_modules/
+HANDOFF.md
+private/
+*.csv
+*.tsv
+*.log
+AGENTS.md
+PROJECT_STATUS.md
+README.vi.md
+CHANGELOG.vi.md
+scripts/
+tests/browser-samples.test.js
+tests/private.test.js
+.env*
