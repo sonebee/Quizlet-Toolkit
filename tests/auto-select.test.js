@@ -13,7 +13,7 @@ function setup(n, {pre=[], rerender=false, broken=false, mixed=false}={}) {
     const options = i%2 ? [answer,'other'] : ['other',answer];
     if (mixed && i===0) term='unknown';
     if (mixed && i===1) options.fill(answer);
-    return '<article aria-live="polite">'+label(term)+(mixed && i===2?'<img>':'')+
+    return '<article aria-live="polite">'+(mixed && i===2?'<img>':label(term))+
       options.map((text,j)=>'<section class="base'+(pre.includes(i)&&j===0?' chosen':'')+
         '" tabindex="0">'+label(text)+'</section>').join('')+'</article>';
   });

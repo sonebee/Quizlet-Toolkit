@@ -2,6 +2,17 @@ export const articleSelector = 'article[aria-live="polite"]';
 export const optionSelector = 'section[tabindex="0"]';
 const labelSelector = '.FormattedText[aria-label]';
 
+// The number of flashcards, the configured test size and the rendered rows
+// are independent. Prefer the live progress counter over a stale URL.
+export function readProgress(doc) {
+  const counters = [...doc.querySelectorAll('section:not([tabindex])')]
+    .filter(node => !node.closest('article,[hidden],[aria-hidden="true"]') && !node.querySelector('section'))
+    .map(node => node.textContent.trim().match(/^(\d+)\s*\/\s*(\d+)$/))
+    .filter(m => m && Number(m[2]) > 0 && Number(m[1]) <= Number(m[2]));
+  if (counters.length !== 1) return null;
+  return {done:Number(counters[0][1]), total:Number(counters[0][2])};
+}
+
 export function readArticle(article) {
   const sections = [...article.querySelectorAll(optionSelector)];
   const prompts = [...article.querySelectorAll(labelSelector)]
@@ -10,9 +21,12 @@ export function readArticle(article) {
     const nodes = section.querySelectorAll(labelSelector);
     return nodes.length === 1 ? nodes[0].getAttribute('aria-label') : null;
   });
-  const hasMedia = [...article.querySelectorAll('img, video, audio, canvas, [role="img"], svg')]
-    .some(node => !node.matches('button svg[data-testid="icon-audio"]'));
-  const unsupported = prompts.length !== 1 || hasMedia ||
+  // A flashcard can include an illustration alongside its term. Never use
+  // alt text to fill in a missing label or infer the answer from the image.
+  const hasUnsupportedMedia = [...article.querySelectorAll('video, audio, canvas, [role="img"], svg')]
+    .some(node => !node.matches('img, button svg[data-testid="icon-audio"]'));
+  const unsupported = prompts.length !== 1 || hasUnsupportedMedia ||
+    !prompts[0]?.getAttribute('aria-label')?.trim() || options.some(text => !text?.trim()) ||
     !!article.querySelector('article, [hidden], [aria-hidden="true"] .FormattedText') ||
     !!article.querySelector('section[tabindex]:not([tabindex="0"]) .FormattedText') ||
     sections.some(section => section.querySelector('section'));
@@ -25,10 +39,12 @@ export function review(doc, match, invalidate, maintain = false) {
   const counts = { total: articles.length, unique: 0, ambiguous: 0, unmatched: 0, unsupported: 0 };
   let marked = [];
   const skipped = [];
+  const results = [];
   for (const [i, article] of articles.entries()) {
     const question = readArticle(article);
     const result = match(question);
     counts[result.status]++;
+    results.push(result.status);
     if (result.status === 'unique') marked.push(question.sections[result.index]);
     else skipped.push(i + 1);
   }
@@ -47,14 +63,14 @@ export function review(doc, match, invalidate, maintain = false) {
       if (maintain) {
         const current = [...doc.querySelectorAll(articleSelector)];
         const next = [];
-        const omitted = [];
+        const statuses = [];
         for (const [i, article] of current.entries()) {
           const q = readArticle(article);
           const result = match(q);
           if (result.status === 'unique') next.push(q.sections[result.index]);
-          else omitted.push(i+1);
+          statuses.push(result.status);
         }
-        if (current.length === counts.total && String(omitted) === String(skipped)) {
+        if (current.length === counts.total && statuses.every((status,i) => status === results[i])) {
           const keep = new Set(next);
           for (const node of marked) if (!keep.has(node)) node.removeAttribute('data-qtk-review');
           for (const node of next) if (!node.hasAttribute('data-qtk-review')) node.setAttribute('data-qtk-review','');

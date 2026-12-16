@@ -14,6 +14,8 @@ await build({
 // @downloadURL  none
 // @updateURL    none
 // @match        https://quizlet.com/*/test*
+// @match        https://quizlet.com/*/flash-cards*
+// @match        https://quizlet.com/*-flash-cards*
 // @grant        none
 // @noframes
 // @run-at       document-idle

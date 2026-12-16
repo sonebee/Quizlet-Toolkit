@@ -1,15 +1,27 @@
 import { panel } from './panel.js';
 import { importCards } from './extractor.js';
 import { createMatcher } from './matcher.js';
-import { review } from './dom-controller.js';
+import { articleSelector, readProgress, review } from './dom-controller.js';
 import { autoSelect } from './auto-select.js';
 import { loadSet, setURL, readSet } from './set-source.js';
 
-if (/^\/\d+\/test\/?$/.test(location.pathname) && !document.querySelector('qtk-panel')) {
-  mount();
+const testPath = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(\d+)\/test\/?$/i;
+let current;
+function syncPage() {
+  const id = location.pathname.match(testPath)?.[1];
+  if (current && (current.id !== id || !current.host.isConnected)) {
+    current.dispose();
+    current = null;
+  }
+  if (id && !current && !document.querySelector('qtk-panel')) current = mount(id);
 }
+syncPage();
+window.addEventListener('popstate', syncPage);
+window.addEventListener('pageshow', syncPage);
+window.navigation?.addEventListener('currententrychange', syncPage);
+new MutationObserver(syncPage).observe(document.body, {childList:true,subtree:true});
 
-function mount() {
+function mount(id) {
   const host = document.createElement('qtk-panel');
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = panel;
@@ -17,9 +29,8 @@ function mount() {
   const get = selector => root.querySelector(selector);
   const link = get('[type=url]'), file = get('[type=file]'), header = get('[type=checkbox]');
   const load = get('#fetch'), live = get('#live'), scan = get('#scan'), remove = get('#clear');
-  const id = location.pathname.split('/')[1];
   const visibility = document.createElement('style');
-  visibility.textContent = 'body:has([role="dialog"],dialog[open]) qtk-panel {display:none!important}';
+  visibility.textContent = 'body:has([role="dialog"]:not([hidden],[aria-hidden="true"]),dialog[open]) qtk-panel {display:none!important}';
   document.head.append(visibility);
   const delimiter = root.querySelector('select');
   const output = root.querySelector('output');
@@ -49,7 +60,7 @@ function mount() {
   };
   pause.onclick = () => paused ? task?.resume() : task?.pause();
   stop.onclick = () => task?.stop();
-  let generation = 0, session, controller, timer, cached;
+  let generation = 0, session, controller, timer, cached, watch;
   function reset(message) {
     generation++;
     delete output.dataset.ready;
@@ -61,10 +72,58 @@ function mount() {
     progress.value = 0;
     status.textContent = 'Scan a set to begin.';
     controller?.abort();
+    watch?.disconnect();
     clearTimeout(timer);
     session?.clear();
     session = null;
     output.textContent = message;
+  }
+  function trackQuestions(sourceName, cards, run) {
+    const requested = Number(new URLSearchParams(location.search).get('questionCount'));
+    let expected, pending = false;
+    const total = () => readProgress(document)?.total ||
+      (Number.isSafeInteger(requested) && requested > 0 ? requested : null);
+    function schedule() {
+      if (pending || run !== generation) return;
+      pending = true;
+      task?.stop();
+      start.disabled = true;
+      delete output.dataset.ready;
+      output.textContent = 'Questions changed. Refreshing matches…';
+      timer = setTimeout(refresh, 120);
+    }
+    function refresh() {
+      if (run !== generation) return;
+      pending = false;
+      session?.clear();
+      session = null;
+      expected = total();
+      if (!document.querySelector(articleSelector)) {
+        output.textContent = 'Waiting for Quizlet to display the questions…';
+        return;
+      }
+      session = review(document, matcher, schedule, true);
+      const c = session.counts;
+      const partial = expected && expected !== c.total;
+      start.disabled = !!partial || !c.unique;
+      status.textContent = partial ? 'Waiting for the full test.' : 'Ready to start.';
+      get('#long').hidden = Math.max(c.total, expected || 0) <= 100;
+      if (!partial) output.dataset.ready = '';
+      output.textContent = [
+        partial ? 'Only ' + c.total + '/' + expected + ' questions detected. Scan incomplete.' :
+          c.unique + '/' + c.total + ' matches · ' + (100*c.unique/c.total).toFixed(1) + '% coverage',
+        sourceName + ' · ' + cards.length + ' cards',
+        partial ? c.unique + '/' + c.total + ' loaded questions matched. Scroll through the test. New questions are scanned automatically.' : '',
+        !partial && expected && expected < cards.length ? 'This test contains ' + expected + ' questions from the larger set.' : '',
+        'Ambiguous ' + c.ambiguous + ' · Unmatched ' + c.unmatched + ' · Unsupported ' + c.unsupported,
+        session.skipped.length ? 'Review questions ' + session.skipped.join(', ') : '',
+      ].filter(Boolean).join('\n');
+    }
+    watch = new MutationObserver(() => {
+      if (!pending && (expected !== total() || (!session && document.querySelector(articleSelector)))) schedule();
+    });
+    watch.observe(document.body, {childList:true, subtree:true, characterData:true});
+    refresh();
   }
   file.onchange = () => {
     cached = null;
@@ -128,21 +187,7 @@ function mount() {
       clearTimeout(timer);
       cached = cards;
       matcher = createMatcher(cards);
-      session = review(document, matcher, () => reset('Questions changed. Scan again.'), true);
-      start.disabled = false;
-      status.textContent = 'Ready to start.';
-      const c = session.counts;
-      const requested = Number(new URLSearchParams(location.search).get('questionCount'));
-      const partial = Number.isSafeInteger(requested) && requested > c.total;
-      output.dataset.ready = '';
-      get('#long').hidden = Math.max(c.total, requested || 0) <= 100;
-      output.textContent = [
-        c.unique + '/' + c.total + ' matches · ' + (100*c.unique/c.total).toFixed(1) + '% coverage',
-        source.name + ' · ' + cards.length + ' cards',
-        partial ? 'Only ' + c.total + '/' + requested + ' questions found. Check the page.' : '',
-        'Ambiguous ' + c.ambiguous + ' · Unmatched ' + c.unmatched + ' · Unsupported ' + c.unsupported,
-        session.skipped.length ? 'Review questions ' + session.skipped.join(', ') : '',
-      ].filter(Boolean).join('\n');
+      trackQuestions(source.name, cards, run);
     } catch (error) {
       if (run === generation) {
         reset(error.message);
@@ -150,4 +195,9 @@ function mount() {
       }
     }
   }
+  return { id, host, dispose() {
+    reset('');
+    host.remove();
+    visibility.remove();
+  }};
 }

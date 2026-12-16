@@ -35,7 +35,7 @@ Coverage is the fraction of detected questions with a single matching choice. It
 - **Missing cards** — If the first page contains only some of the cards, use **Open the set in a new tab**. Sign in through Quizlet if required. The toolkit stops when it cannot verify the full set.
 - **Wrong set** — Check the numeric ID. Short links and links to another set are unsupported.
 - **No matches** — Check punctuation, pronunciation text and meaningful parentheses. Images and audio alone are unsupported.
-- **No panel** — Open a test at `https://quizlet.com/<numeric-id>/test`, finish setup and refresh. The panel hides during dialogs.
+- **No panel** — Finish test setup. Check that just one copy of Quizlet Toolkit is enabled in Tampermonkey, then refresh the test page. The panel hides during dialogs.
 - **Page changed** — Use **Scan again**. If the selection count looks wrong, stop and review manually.
 
 ### Optional local import
@@ -50,7 +50,7 @@ hexagon,a shape with six sides
 
 ## Privacy and compatibility
 
-The script runs on Quizlet test pages with `@grant none`. It reads the visible test and requests a same-origin set page through your browser session. Local files are processed in the page. The toolkit has no external analytics, remote answer service or persistent card store. Only load data you are comfortable making available in that page context.
+The script runs with `@grant none` on Quizlet test and flashcard URLs so it can detect navigation into Test. The panel appears only on test pages. It reads the visible test and requests a same-origin set page through your browser session. Local files are processed in the page. The toolkit has no external analytics, remote answer service or persistent card store. Only load data you are comfortable making available in that page context.
 
 The interface depends on Quizlet’s current HTML and can break when the site changes. The project is not affiliated with Quizlet. Updates are manual. Reopen the install link to review a newer version.
 

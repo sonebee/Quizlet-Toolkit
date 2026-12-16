@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 · 2026-12-16
+
+- Match illustrated questions when the prompt and every choice have text labels. Image-only items remain unsupported.
+- Compare rendered rows with the test counter and refresh matches as more questions appear.
+- Recognize localized test URLs and mount the panel when a flashcard page switches to Test without a reload.
+- Clear the previous session when leaving a test and restore the panel if the page removes it.
+
 ## 0.4.0 · English public edition
 
 - Introduced an English interface, installation guide and responsive practice panel.

@@ -1,4 +1,4 @@
-import { articleSelector, optionSelector, readArticle } from './dom-controller.js';
+import { articleSelector, optionSelector, readArticle, readProgress } from './dom-controller.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -21,12 +21,9 @@ function selectedIndex(nodes) {
 
 export function snapshot(doc) {
   const articles = [...doc.querySelectorAll(articleSelector)];
-  const counters = [...doc.querySelectorAll('section:not([tabindex])')]
-    .filter(node => !node.closest(articleSelector) && !node.querySelector('section'))
-    .map(node => node.textContent.trim().match(/^(\d+)\s*\/\s*(\d+)$/))
-    .filter(m => m && Number(m[2]) === articles.length);
-  if (counters.length !== 1 || !articles.length) return null;
-  const done = Number(counters[0][1]);
+  const counter = readProgress(doc);
+  if (!counter || counter.total !== articles.length) return null;
+  const {done} = counter;
   const rows = articles.map(article => {
     const nodes = [...article.querySelectorAll(optionSelector)];
     return {article, nodes, selected:selectedIndex(nodes)};

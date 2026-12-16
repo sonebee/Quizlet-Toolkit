@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Quizlet Toolkit
 // @namespace    https://github.com/sonebee/Quizlet-Toolkit
-// @version      0.4.0
+// @version      0.4.1
 // @description  Review personal practice questions against your own flashcards.
 // @homepageURL  https://github.com/sonebee/Quizlet-Toolkit
 // @downloadURL  none
 // @updateURL    none
 // @match        https://quizlet.com/*/test*
+// @match        https://quizlet.com/*/flash-cards*
+// @match        https://quizlet.com/*-flash-cards*
 // @grant        none
 // @noframes
 // @run-at       document-idle
@@ -578,6 +580,11 @@ progress{width:100%;accent-color:#5942d7;height:10px}
   var articleSelector = 'article[aria-live="polite"]';
   var optionSelector = 'section[tabindex="0"]';
   var labelSelector = ".FormattedText[aria-label]";
+  function readProgress(doc) {
+    const counters = [...doc.querySelectorAll("section:not([tabindex])")].filter((node) => !node.closest('article,[hidden],[aria-hidden="true"]') && !node.querySelector("section")).map((node) => node.textContent.trim().match(/^(\d+)\s*\/\s*(\d+)$/)).filter((m) => m && Number(m[2]) > 0 && Number(m[1]) <= Number(m[2]));
+    if (counters.length !== 1) return null;
+    return { done: Number(counters[0][1]), total: Number(counters[0][2]) };
+  }
   function readArticle(article) {
     const sections = [...article.querySelectorAll(optionSelector)];
     const prompts = [...article.querySelectorAll(labelSelector)].filter((node) => !node.closest(optionSelector));
@@ -585,8 +592,8 @@ progress{width:100%;accent-color:#5942d7;height:10px}
       const nodes = section.querySelectorAll(labelSelector);
       return nodes.length === 1 ? nodes[0].getAttribute("aria-label") : null;
     });
-    const hasMedia = [...article.querySelectorAll('img, video, audio, canvas, [role="img"], svg')].some((node) => !node.matches('button svg[data-testid="icon-audio"]'));
-    const unsupported = prompts.length !== 1 || hasMedia || !!article.querySelector('article, [hidden], [aria-hidden="true"] .FormattedText') || !!article.querySelector('section[tabindex]:not([tabindex="0"]) .FormattedText') || sections.some((section) => section.querySelector("section"));
+    const hasUnsupportedMedia = [...article.querySelectorAll('video, audio, canvas, [role="img"], svg')].some((node) => !node.matches('img, button svg[data-testid="icon-audio"]'));
+    const unsupported = prompts.length !== 1 || hasUnsupportedMedia || !prompts[0]?.getAttribute("aria-label")?.trim() || options.some((text) => !text?.trim()) || !!article.querySelector('article, [hidden], [aria-hidden="true"] .FormattedText') || !!article.querySelector('section[tabindex]:not([tabindex="0"]) .FormattedText') || sections.some((section) => section.querySelector("section"));
     return { sections, options, prompt: prompts[0]?.getAttribute("aria-label"), unsupported };
   }
   function review(doc, match, invalidate, maintain = false) {
@@ -595,10 +602,12 @@ progress{width:100%;accent-color:#5942d7;height:10px}
     const counts = { total: articles.length, unique: 0, ambiguous: 0, unmatched: 0, unsupported: 0 };
     let marked = [];
     const skipped = [];
+    const results = [];
     for (const [i, article] of articles.entries()) {
       const question = readArticle(article);
       const result = match(question);
       counts[result.status]++;
+      results.push(result.status);
       if (result.status === "unique") marked.push(question.sections[result.index]);
       else skipped.push(i + 1);
     }
@@ -610,16 +619,16 @@ progress{width:100%;accent-color:#5942d7;height:10px}
       const changed = records.some((record) => record.target.closest?.(articleSelector) || record.target.parentElement?.closest(articleSelector) || articles.includes(record.target) || [...record.addedNodes, ...record.removedNodes].some((node) => node.matches?.(articleSelector) || node.querySelector?.(articleSelector)));
       if (changed) {
         if (maintain) {
-          const current = [...doc.querySelectorAll(articleSelector)];
+          const current2 = [...doc.querySelectorAll(articleSelector)];
           const next = [];
-          const omitted = [];
-          for (const [i, article] of current.entries()) {
+          const statuses = [];
+          for (const [i, article] of current2.entries()) {
             const q = readArticle(article);
             const result = match(q);
             if (result.status === "unique") next.push(q.sections[result.index]);
-            else omitted.push(i + 1);
+            statuses.push(result.status);
           }
-          if (current.length === counts.total && String(omitted) === String(skipped)) {
+          if (current2.length === counts.total && statuses.every((status, i) => status === results[i])) {
             const keep = new Set(next);
             for (const node of marked) if (!keep.has(node)) node.removeAttribute("data-qtk-review");
             for (const node of next) if (!node.hasAttribute("data-qtk-review")) node.setAttribute("data-qtk-review", "");
@@ -662,9 +671,9 @@ progress{width:100%;accent-color:#5942d7;height:10px}
   }
   function snapshot(doc) {
     const articles = [...doc.querySelectorAll(articleSelector)];
-    const counters = [...doc.querySelectorAll("section:not([tabindex])")].filter((node) => !node.closest(articleSelector) && !node.querySelector("section")).map((node) => node.textContent.trim().match(/^(\d+)\s*\/\s*(\d+)$/)).filter((m) => m && Number(m[2]) === articles.length);
-    if (counters.length !== 1 || !articles.length) return null;
-    const done = Number(counters[0][1]);
+    const counter = readProgress(doc);
+    if (!counter || counter.total !== articles.length) return null;
+    const { done } = counter;
     const rows = articles.map((article) => {
       const nodes = [...article.querySelectorAll(optionSelector)];
       return { article, nodes, selected: selectedIndex(nodes) };
@@ -808,10 +817,22 @@ progress{width:100%;accent-color:#5942d7;height:10px}
   }
 
   // src/ui.js
-  if (/^\/\d+\/test\/?$/.test(location.pathname) && !document.querySelector("qtk-panel")) {
-    mount();
+  var testPath = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(\d+)\/test\/?$/i;
+  var current;
+  function syncPage() {
+    const id = location.pathname.match(testPath)?.[1];
+    if (current && (current.id !== id || !current.host.isConnected)) {
+      current.dispose();
+      current = null;
+    }
+    if (id && !current && !document.querySelector("qtk-panel")) current = mount(id);
   }
-  function mount() {
+  syncPage();
+  window.addEventListener("popstate", syncPage);
+  window.addEventListener("pageshow", syncPage);
+  window.navigation?.addEventListener("currententrychange", syncPage);
+  new MutationObserver(syncPage).observe(document.body, { childList: true, subtree: true });
+  function mount(id) {
     const host = document.createElement("qtk-panel");
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = panel;
@@ -819,9 +840,8 @@ progress{width:100%;accent-color:#5942d7;height:10px}
     const get = (selector) => root.querySelector(selector);
     const link = get("[type=url]"), file = get("[type=file]"), header = get("[type=checkbox]");
     const load = get("#fetch"), live = get("#live"), scan = get("#scan"), remove = get("#clear");
-    const id = location.pathname.split("/")[1];
     const visibility = document.createElement("style");
-    visibility.textContent = 'body:has([role="dialog"],dialog[open]) qtk-panel {display:none!important}';
+    visibility.textContent = 'body:has([role="dialog"]:not([hidden],[aria-hidden="true"]),dialog[open]) qtk-panel {display:none!important}';
     document.head.append(visibility);
     const delimiter = root.querySelector("select");
     const output = root.querySelector("output");
@@ -850,7 +870,7 @@ progress{width:100%;accent-color:#5942d7;height:10px}
     };
     pause.onclick = () => paused ? task?.resume() : task?.pause();
     stop.onclick = () => task?.stop();
-    let generation = 0, session, controller, timer, cached;
+    let generation = 0, session, controller, timer, cached, watch;
     function reset(message) {
       generation++;
       delete output.dataset.ready;
@@ -862,10 +882,56 @@ progress{width:100%;accent-color:#5942d7;height:10px}
       progress.value = 0;
       status.textContent = "Scan a set to begin.";
       controller?.abort();
+      watch?.disconnect();
       clearTimeout(timer);
       session?.clear();
       session = null;
       output.textContent = message;
+    }
+    function trackQuestions(sourceName, cards, run) {
+      const requested = Number(new URLSearchParams(location.search).get("questionCount"));
+      let expected, pending = false;
+      const total = () => readProgress(document)?.total || (Number.isSafeInteger(requested) && requested > 0 ? requested : null);
+      function schedule() {
+        if (pending || run !== generation) return;
+        pending = true;
+        task?.stop();
+        start.disabled = true;
+        delete output.dataset.ready;
+        output.textContent = "Questions changed. Refreshing matches\u2026";
+        timer = setTimeout(refresh, 120);
+      }
+      function refresh() {
+        if (run !== generation) return;
+        pending = false;
+        session?.clear();
+        session = null;
+        expected = total();
+        if (!document.querySelector(articleSelector)) {
+          output.textContent = "Waiting for Quizlet to display the questions\u2026";
+          return;
+        }
+        session = review(document, matcher, schedule, true);
+        const c = session.counts;
+        const partial = expected && expected !== c.total;
+        start.disabled = !!partial || !c.unique;
+        status.textContent = partial ? "Waiting for the full test." : "Ready to start.";
+        get("#long").hidden = Math.max(c.total, expected || 0) <= 100;
+        if (!partial) output.dataset.ready = "";
+        output.textContent = [
+          partial ? "Only " + c.total + "/" + expected + " questions detected. Scan incomplete." : c.unique + "/" + c.total + " matches \xB7 " + (100 * c.unique / c.total).toFixed(1) + "% coverage",
+          sourceName + " \xB7 " + cards.length + " cards",
+          partial ? c.unique + "/" + c.total + " loaded questions matched. Scroll through the test. New questions are scanned automatically." : "",
+          !partial && expected && expected < cards.length ? "This test contains " + expected + " questions from the larger set." : "",
+          "Ambiguous " + c.ambiguous + " \xB7 Unmatched " + c.unmatched + " \xB7 Unsupported " + c.unsupported,
+          session.skipped.length ? "Review questions " + session.skipped.join(", ") : ""
+        ].filter(Boolean).join("\n");
+      }
+      watch = new MutationObserver(() => {
+        if (!pending && (expected !== total() || !session && document.querySelector(articleSelector))) schedule();
+      });
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      refresh();
     }
     file.onchange = () => {
       cached = null;
@@ -934,21 +1000,7 @@ progress{width:100%;accent-color:#5942d7;height:10px}
         clearTimeout(timer);
         cached = cards;
         matcher = createMatcher(cards);
-        session = review(document, matcher, () => reset("Questions changed. Scan again."), true);
-        start.disabled = false;
-        status.textContent = "Ready to start.";
-        const c = session.counts;
-        const requested = Number(new URLSearchParams(location.search).get("questionCount"));
-        const partial = Number.isSafeInteger(requested) && requested > c.total;
-        output.dataset.ready = "";
-        get("#long").hidden = Math.max(c.total, requested || 0) <= 100;
-        output.textContent = [
-          c.unique + "/" + c.total + " matches \xB7 " + (100 * c.unique / c.total).toFixed(1) + "% coverage",
-          source.name + " \xB7 " + cards.length + " cards",
-          partial ? "Only " + c.total + "/" + requested + " questions found. Check the page." : "",
-          "Ambiguous " + c.ambiguous + " \xB7 Unmatched " + c.unmatched + " \xB7 Unsupported " + c.unsupported,
-          session.skipped.length ? "Review questions " + session.skipped.join(", ") : ""
-        ].filter(Boolean).join("\n");
+        trackQuestions(source.name, cards, run);
       } catch (error) {
         if (run === generation) {
           reset(error.message);
@@ -961,6 +1013,11 @@ progress{width:100%;accent-color:#5942d7;height:10px}
         }
       }
     }
+    return { id, host, dispose() {
+      reset("");
+      host.remove();
+      visibility.remove();
+    } };
   }
 })();
 /*! Bundled license information:
