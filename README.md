@@ -1,5 +1,7 @@
 # Quizlet Toolkit
 
+[![License MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 Review multiple-choice practice questions with your own flashcards. The toolkit matches terms and definitions in either direction and highlights a choice only when the match is unique.
 
 **[Install the English userscript](https://raw.githubusercontent.com/sonebee/Quizlet-Toolkit/main/quizlet-toolkit.user.js)** · [View source](src) · [Changelog](CHANGELOG.md)
@@ -59,3 +61,9 @@ The interface depends on Quizlet’s current HTML and can break when the site ch
 Use Node.js 24 and npm. Run `npm ci`, then `npm test` to build and run the synthetic regression suite. Run `npm run build` to regenerate `quizlet-toolkit.user.js` after changing `src/`. The build includes the Papa Parse license.
 
 If reporting a bug, include the script version, browser and steps to reproduce with invented examples. Do not attach personal data, school materials, session tokens or private page captures.
+
+## License
+
+Copyright (c) 2026 sonebee. Quizlet Toolkit is available under the [MIT License](LICENSE).
+
+The userscript includes both the project license and the separate MIT notice for Papa Parse. The project license grants no rights to study materials, Quizlet trademarks or other third-party content.
